@@ -137,7 +137,7 @@ footer{text-align:center;color:#8a93a6;font-size:11px;padding:0 20px 24px}
     <button class="primary" id="applySettings">Update settings</button>
   </div>
   <div class="team-size-block">
-    <div class="sub" style="margin-bottom:8px"><strong>Team size changes</strong> — override the default capacity from a chosen month onward. Months before the first change keep the default team size, so you can let the team grow or shrink during the year.</div>
+    <div class="sub" style="margin-bottom:8px"><strong>Team size changes</strong> — override the default capacity from a chosen month onward. Months before the first change keep the default team size, so you can let the team grow or shrink during the year. Every change is saved in the plan CSV.</div>
     <div class="team-size-list" id="teamSizeChangesList"></div>
     <button class="secondary" id="addTeamSizeChange" type="button" style="margin-top:8px">+ Add team size change</button>
   </div>
@@ -422,6 +422,49 @@ function capacitySummaryForYear(y){
 }
 
 function getCapacity(){ return annualCapacityForYear(year); }
+
+// Readable CSV label for a change point, e.g. absolute month 24314 -> "2026-03".
+function absMonthToCsvLabel(monthAbs){
+  const y=Math.floor(monthAbs/12);
+  const m=(monthAbs%12)+1;
+  return `${y}-${String(m).padStart(2,'0')}`;
+}
+function csvLabelToAbsMonth(label){
+  const match=/^(\d{4})-(\d{1,2})$/.exec(String(label||'').trim());
+  if(!match) return NaN;
+  const y=Number(match[1]);
+  const m=Number(match[2]);
+  if(!Number.isFinite(y)||m<1||m>12) return NaN;
+  return (y*12)+(m-1);
+}
+
+// Pull any not-yet-committed edits from the team-size row inputs into the model,
+// so exporting or saving always captures exactly what is shown on screen.
+function flushTeamSizeEdits(){
+  const list=$('teamSizeChangesList');
+  if(!list) return;
+  const rows=[...list.querySelectorAll('.team-size-row')];
+  if(!rows.length) return;
+  const next=[];
+  rows.forEach((row, idx)=>{
+    const monthSel=row.querySelector('[data-role="month"]');
+    const yearInp=row.querySelector('[data-role="year"]');
+    const peopleInp=row.querySelector('[data-role="people"]');
+    if(!monthSel||!yearInp||!peopleInp) return;
+    const mIdx=Number(monthSel.value);
+    const y=Number(yearInp.value);
+    const p=Number(peopleInp.value);
+    if(Number.isFinite(mIdx)&&mIdx>=0&&mIdx<=11&&Number.isFinite(y)&&y>=2000&&y<=2100&&Number.isFinite(p)&&p>=1){
+      next.push({monthAbs:(y*12)+mIdx, people:p});
+    } else if(teamSizeChanges[idx]){
+      next.push({monthAbs:teamSizeChanges[idx].monthAbs, people:teamSizeChanges[idx].people});
+    }
+  });
+  if(next.length){
+    teamSizeChanges=next;
+    normalizeTeamSizeChanges();
+  }
+}
 
 function computeProportionalSchedule() {
   const schedulable = jobs.filter(j => j.customStartAbs !== undefined);
@@ -1361,11 +1404,11 @@ function loadLocalSettings(){
 }
 
 function serializeCsv(){
+  flushTeamSizeEdits();
   const planName=$('plannerTitle').value.trim();
   let csv=`#planner-settings,${teamSize},${currentMonth},${year},"${planName.replace(/"/g,'""')}"\n`;
-  if(teamSizeChanges.length){
-    csv+=`#team-size-changes,${teamSizeChanges.map(c=>`${c.monthAbs}:${c.people}`).join(',')}\n`;
-  }
+  const changesCsv=teamSizeChanges.map(c=>`${absMonthToCsvLabel(c.monthAbs)}:${c.people}`).join(',');
+  csv+=`#team-size-changes${changesCsv?','+changesCsv:''}\n`;
   csv+='Name,MM,MaxPersons,StartMonth,StartYear,Group,GroupColor,Blocker\n';
   jobs.forEach(j=>{
     let sM, sY;
@@ -1407,12 +1450,20 @@ function importCsvText(text){
     }
     if(first==='#team-size-changes'){
       sizeChanges=parts.slice(1).map(p=>{
-        const bits=String(p).split(':');
-        const monthAbs=Number(bits[0]);
-        const people=Number(bits[1]);
-        return (Number.isFinite(monthAbs)&&Number.isFinite(people)&&people>=1)
-          ? {monthAbs:Math.round(monthAbs), people}
-          : null;
+        const pair=String(p||'').trim();
+        if(!pair) return null;
+        const sep=pair.lastIndexOf(':');
+        if(sep<1) return null;
+        const label=pair.slice(0,sep).trim();
+        const people=Number(pair.slice(sep+1));
+        let monthAbs=csvLabelToAbsMonth(label);
+        if(!Number.isFinite(monthAbs)){
+          // Backward compatibility with the earlier "absoluteMonth:people" format.
+          const legacy=Number(label);
+          if(!Number.isFinite(legacy)) return null;
+          monthAbs=Math.round(legacy);
+        }
+        return (Number.isFinite(people)&&people>=1) ? {monthAbs, people} : null;
       }).filter(Boolean);
     }
     if(headerIndex<0 && first==='name' && parts.some(p=>String(p).trim().toUpperCase()==='MM')){
