@@ -1,5 +1,5 @@
 #planner-settings,3,1,2027,"OR PLAN"
-#team-size-changes,2027-01:3,2027-04:5
+#team-size-changes,2027-01:3,2027-04:5,2027-09:4
 Name,MM,MaxPersons,StartMonth,StartYear,Group,GroupColor,Blocker
 "2026 NSA Tier 1 Vulnerability fixes (feathers/node/lib upgrade)",4,1,7,2026,"vulnerability fix","#aeb8b7",""
 "Mobile upgrade to kotlin",8,1,10,2026,"Mobile development","#393779",""
@@ -26,3 +26,5 @@ Name,MM,MaxPersons,StartMonth,StartYear,Group,GroupColor,Blocker
 "AI Analytics",6,1,11,2027,"New Capabilities","#000000",""
 "M CIMS integration service 2.0",3,1,3,2027,"Integration","#8ab1ff",""
 "ADEX Development",5,1,3,2027,"Integration","#8ab1ff","Pending MCC onboarding"
+"OR Adex conversion",2,1,8,2027,"Integration","#8ab1ff",""
+"New Mobile Feature",3,1,7,2027,"Mobile development","#393779",""
