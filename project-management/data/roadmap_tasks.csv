@@ -1,4 +1,5 @@
 #planner-settings,3,1,2027,"OR PLAN"
+#team-size-changes,24324:3,24327:5
 Name,MM,MaxPersons,StartMonth,StartYear,Group,GroupColor,Blocker
 "2026 NSA Tier 1 Vulnerability fixes (feathers/node/lib upgrade)",4,1,7,2026,"vulnerability fix","#aeb8b7",""
 "Mobile upgrade to kotlin",8,1,10,2026,"Mobile development","#393779",""
