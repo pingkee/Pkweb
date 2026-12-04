@@ -21,7 +21,6 @@ h2{font-size:16px;margin:0}
 
 .setup-grid{display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:12px;align-items:end}
 .sync-grid{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:end}
-@media(max-width:700px){.sync-grid{grid-template-columns:1fr}}
 code{background:#eef0f7;border-radius:5px;padding:1px 5px;font-size:12px}
 label{display:block;font-size:12px;color:#4d5870;font-weight:700;margin-bottom:6px}
 input,select,button{font:inherit}
@@ -56,6 +55,13 @@ button{border:0;border-radius:9px;padding:10px 14px;cursor:pointer;font-weight:7
 .order-btns button{background:#eef0f7;color:#303a52;padding:2px 6px;font-size:10px;border-radius:4px}
 .year-nav{display:flex;align-items:center;gap:9px}
 .year-label{font-size:20px;font-weight:850;min-width:72px;text-align:center;letter-spacing:-.03em}
+
+/* Team size changes */
+.team-size-block{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}
+.team-size-list{display:flex;flex-direction:column;gap:8px}
+.team-size-row{display:grid;grid-template-columns:1.3fr .9fr .9fr auto;gap:8px;align-items:end;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:white}
+.team-size-row label{font-size:11px;margin-bottom:4px}
+.team-size-row input,.team-size-row select{padding:7px 9px}
 
 .gantt-wrapper{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:white}
 .gantt-container{min-width:900px;display:grid;grid-template-columns:repeat(12, 1fr);position:relative}
@@ -112,6 +118,7 @@ th.num,td.num{text-align:right}
 footer{text-align:center;color:#8a93a6;font-size:11px;padding:0 20px 24px}
 
 @media(max-width:1000px){.workspace{grid-template-columns:1fr}.setup-grid{grid-template-columns:1fr 1fr}.kpis{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:700px){.sync-grid{grid-template-columns:1fr}.team-size-row{grid-template-columns:1fr 1fr}}
 </style>
 </head>
 <body>
@@ -122,12 +129,17 @@ footer{text-align:center;color:#8a93a6;font-size:11px;padding:0 20px 24px}
 </header>
 <main>
 <section class="panel">
-  <div class="section-head"><div><h2>1. Plan settings</h2><div class="sub">Set team size (monthly MM capacity) and current timeframe. Settings persist in this browser and are saved into the plan CSV with Save to GitHub.</div></div></div>
+  <div class="section-head"><div><h2>1. Plan settings</h2><div class="sub">Set the default team size, any month-by-month team size changes, and the current timeframe. Settings persist in this browser and are saved into the plan CSV with Save to GitHub.</div></div></div>
   <div class="setup-grid">
-    <div><label for="teamSize">Team size (people / monthly MM)</label><input id="teamSize" type="number" min="1" max="500" value="3"></div>
+    <div><label for="teamSize">Default team size (people / monthly MM)</label><input id="teamSize" type="number" min="1" max="500" value="3"></div>
     <div><label for="currentMonth">Current month (1–12)</label><input id="currentMonth" type="number" min="1" max="12" value="1"></div>
     <div><label for="plannerTitle">Plan name (optional)</label><input id="plannerTitle" type="text" placeholder="e.g. Product delivery roadmap"></div>
     <button class="primary" id="applySettings">Update settings</button>
+  </div>
+  <div class="team-size-block">
+    <div class="sub" style="margin-bottom:8px"><strong>Team size changes</strong> — override the default capacity from a chosen month onward. Months before the first change keep the default team size, so you can let the team grow or shrink during the year.</div>
+    <div class="team-size-list" id="teamSizeChangesList"></div>
+    <button class="secondary" id="addTeamSizeChange" type="button" style="margin-top:8px">+ Add team size change</button>
   </div>
 </section>
 
@@ -333,6 +345,7 @@ const GITHUB_LAST_FILE_KEY='pk_last_csv';
 const PLAN_SETTINGS_KEY='pk_plan_settings';
 
 let teamSize=3, year=new Date().getFullYear(), currentMonth=new Date().getMonth()+1, jobs=[], nextId=1;
+let teamSizeChanges=[]; // [{monthAbs, people}] sorted; each takes effect from that month onward
 let editingJobId = null;
 let editingTableId = null;
 
@@ -368,7 +381,47 @@ function addTaskGroup(name, color){
   return g;
 }
 
-function getCapacity(){ return teamSize * 12; }
+function normalizeTeamSizeChanges(){
+  const map=new Map();
+  teamSizeChanges.forEach(c=>{
+    const monthAbs=Math.round(Number(c.monthAbs));
+    const people=Number(c.people);
+    if(!Number.isFinite(monthAbs)||!Number.isFinite(people)||people<1) return;
+    map.set(monthAbs,{monthAbs,people});
+  });
+  teamSizeChanges=[...map.values()].sort((a,b)=>a.monthAbs-b.monthAbs);
+}
+
+// Monthly team capacity in effect for an absolute month index. Changes are
+// effective from their month onward; before the first change the default applies.
+function capacityAtMonth(absMonth){
+  const m=Math.floor(absMonth);
+  let cap=teamSize;
+  for(const c of teamSizeChanges){
+    if(c.monthAbs<=m) cap=c.people;
+    else break;
+  }
+  return cap;
+}
+
+function annualCapacityForYear(y){
+  let total=0;
+  for(let m=0;m<12;m++) total+=capacityAtMonth(y*12+m);
+  return total;
+}
+
+function capacitySummaryForYear(y){
+  const segs=[];
+  for(let m=0;m<12;m++){
+    const cap=capacityAtMonth(y*12+m);
+    const last=segs[segs.length-1];
+    if(last && last.cap===cap) last.end=m;
+    else segs.push({cap,start:m,end:m});
+  }
+  return segs.map(s=>`${fmt(s.cap)}p ${monthsNames[s.start].substring(0,3)}${s.end!==s.start?'–'+monthsNames[s.end].substring(0,3):''}`).join(' · ');
+}
+
+function getCapacity(){ return annualCapacityForYear(year); }
 
 function computeProportionalSchedule() {
   const schedulable = jobs.filter(j => j.customStartAbs !== undefined);
@@ -377,7 +430,7 @@ function computeProportionalSchedule() {
   let tasks = schedulable.map((j, idx) => ({
     ...j,
     color: groupColor(j),
-    maxPeople: j.maxPeople !== undefined ? j.maxPeople : teamSize,
+    maxPeople: j.maxPeople !== undefined ? j.maxPeople : capacityAtMonth(j.customStartAbs),
     originalIndex: idx,
     startAbs: j.customStartAbs,
     currentEffortLeft: j.mm,
@@ -399,7 +452,9 @@ function computeProportionalSchedule() {
     }
 
     let dt = 0.25;
-    let baseCapacityPerTask = teamSize / activeTasks.length;
+    // Capacity can change from month to month, so read it for this month.
+    let monthCapacity = capacityAtMonth(currentSimMonth);
+    let baseCapacityPerTask = monthCapacity / activeTasks.length;
     let monthlyAllocations = {};
 
     activeTasks.forEach(t => {
@@ -409,8 +464,8 @@ function computeProportionalSchedule() {
 
     let totalAllocated = Object.values(monthlyAllocations).reduce((a, b) => a + b, 0);
 
-    if(totalAllocated > teamSize && totalAllocated > 0) {
-      let scale = teamSize / totalAllocated;
+    if(totalAllocated > monthCapacity && totalAllocated > 0) {
+      let scale = monthCapacity / totalAllocated;
       Object.keys(monthlyAllocations).forEach(id => {
         monthlyAllocations[id] *= scale;
       });
@@ -446,9 +501,10 @@ function computeProportionalSchedule() {
       t.startAbsExact = minMonth + (t.spans[0] ? (1 - t.spans[0].fraction) : 0);
       t.endAbsExact = t.startAbsExact + totalFraction;
     } else {
+      const fallbackCap = Math.max(0.01, Math.min(capacityAtMonth(t.startAbs), t.maxPeople));
       t.startAbsExact = t.startAbs;
-      t.endAbsExact = t.startAbs + (t.mm / Math.min(teamSize, t.maxPeople));
-      t.duration = t.mm / Math.min(teamSize, t.maxPeople);
+      t.endAbsExact = t.startAbs + (t.mm / fallbackCap);
+      t.duration = t.mm / fallbackCap;
     }
 
     t.startYear = Math.floor(t.startAbsExact / 12);
@@ -469,7 +525,9 @@ function render(){
   $('currentMonth').value = currentMonth;
   $('kpiJobs').textContent = jobs.length;
   $('kpiCapacity').textContent = fmt(capacity);
-  $('kpiCapacityDetail').textContent = `${teamSize} people × 12 months`;
+  $('kpiCapacityDetail').textContent = teamSizeChanges.length
+    ? capacitySummaryForYear(year)
+    : `${teamSize} people × 12 months`;
   $('yearLabel').textContent = year;
   $('currentReadout').textContent = `${monthsNames[currentMonth-1]} ${year}`;
   $('chartTitle').textContent = $('plannerTitle').value.trim()||'6. Interactive Gantt Timeline';
@@ -478,21 +536,22 @@ function render(){
 
   const currentAbsMonth = (year * 12) + (currentMonth - 1);
   const endOfYearAbsMonth = (year * 12) + 12;
-  
+
   let effortRemainingThisYear = 0;
   scheduled.forEach(j => {
     j.spans.forEach(span => {
       if(span.monthAbs >= currentAbsMonth && span.monthAbs < endOfYearAbsMonth) {
-        effortRemainingThisYear += (span.fraction * teamSize);
+        effortRemainingThisYear += (span.fraction * j.maxPeople);
       }
     });
   });
 
   const monthsRemainingInYear = 13 - currentMonth;
-  const totalCapacityFromNow = monthsRemainingInYear * teamSize;
+  let totalCapacityFromNow = 0;
+  for(let m = currentMonth - 1; m < 12; m++) totalCapacityFromNow += capacityAtMonth((year * 12) + m);
   const netRemaining = Math.max(0, totalCapacityFromNow - effortRemainingThisYear);
   $('kpiRemaining').textContent = fmt(netRemaining);
-  $('kpiRemainingDetail').textContent = `${monthsRemainingInYear} months left in ${year}`;
+  $('kpiRemainingDetail').textContent = `${monthsRemainingInYear} months left in ${year} (${fmt(totalCapacityFromNow)} MM)`;
 
   if(scheduled.length > 0) {
     const maxEnd = Math.max(...scheduled.map(j => j.endAbsExact));
@@ -506,6 +565,7 @@ function render(){
   }
 
   renderGroups();
+  renderTeamSizeChanges();
   renderList(scheduled);
   renderBacklog();
   renderGantt(scheduled);
@@ -676,6 +736,65 @@ function renderGroups(){
       jobs.forEach(job => { if(job.groupId === removed.id) job.groupId = taskGroups[0].id; });
       render();
       setStatus(`Deleted group "${removed.name}". Tasks moved to "${taskGroups[0].name}".`, 'ok');
+    });
+
+    list.appendChild(row);
+  });
+}
+
+function renderTeamSizeChanges(){
+  const list=$('teamSizeChangesList');
+  if(!list) return;
+  list.innerHTML='';
+  if(!teamSizeChanges.length){
+    list.innerHTML='<div class="empty" style="padding:13px 12px">No changes yet — capacity stays at the default team size.</div>';
+    return;
+  }
+  teamSizeChanges.forEach((c, idx)=>{
+    const cYear=Math.floor(c.monthAbs/12);
+    const cMonth=c.monthAbs%12;
+    let monthOptions='';
+    monthsNames.forEach((mn, mi)=>{
+      monthOptions+=`<option value="${mi}" ${mi===cMonth?'selected':''}>${mn}</option>`;
+    });
+    const row=document.createElement('div');
+    row.className='team-size-row';
+    row.innerHTML=`
+      <div><label>From month</label><select data-role="month">${monthOptions}</select></div>
+      <div><label>Year</label><input type="number" data-role="year" min="2000" max="2100" value="${cYear}"></div>
+      <div><label>Team size</label><input type="number" data-role="people" min="1" max="500" value="${fmt(c.people)}"></div>
+      <button class="danger" type="button" data-role="del" title="Remove team size change">×</button>
+    `;
+    const monthSel=row.querySelector('[data-role="month"]');
+    const yearInp=row.querySelector('[data-role="year"]');
+    const peopleInp=row.querySelector('[data-role="people"]');
+
+    const applyChange=()=>{
+      const newMonth=Number(monthSel.value);
+      const newYear=Number(yearInp.value);
+      const newPeople=Number(peopleInp.value);
+      if(!Number.isFinite(newYear)||newYear<2000||newYear>2100||!Number.isFinite(newPeople)||newPeople<1){
+        setStatus('A team size change needs a valid year (2000–2100) and a team size of at least 1.','error');
+        render();
+        return;
+      }
+      teamSizeChanges.splice(idx,1);
+      teamSizeChanges.push({monthAbs:(newYear*12)+newMonth, people:newPeople});
+      normalizeTeamSizeChanges();
+      saveLocalSettings();
+      render();
+      setStatus(`Team size set to ${fmt(newPeople)} from ${monthsNames[newMonth]} ${newYear}.`,'ok');
+    };
+
+    monthSel.addEventListener('change', applyChange);
+    yearInp.addEventListener('change', applyChange);
+    peopleInp.addEventListener('change', applyChange);
+    row.querySelector('[data-role="del"]').addEventListener('click', ()=>{
+      teamSizeChanges.splice(idx,1);
+      normalizeTeamSizeChanges();
+      saveLocalSettings();
+      render();
+      setStatus('Team size change removed.','ok');
     });
 
     list.appendChild(row);
@@ -913,15 +1032,16 @@ function renderGantt(scheduled){
   const container = $('ganttChart');
   container.innerHTML = '';
 
+  const yearStartAbs = year * 12;
+  const yearEndAbs = (year * 12) + 12;
+
   for(let m=1; m<=12; m++){
     const monthHead = document.createElement('div');
     monthHead.className = `gantt-header-month ${m===currentMonth ? 'current' : ''}`;
-    monthHead.innerHTML = `${monthsNames[m-1].substring(0,3)}<small>M${m}</small>`;
+    const monthCap = capacityAtMonth(yearStartAbs + m - 1);
+    monthHead.innerHTML = `${monthsNames[m-1].substring(0,3)}<small>M${m} · ${fmt(monthCap)}p</small>`;
     container.appendChild(monthHead);
   }
-
-  const yearStartAbs = year * 12;
-  const yearEndAbs = (year * 12) + 12;
 
   const visibleScheduled = scheduled.filter(j => {
     const hasSpanInYear = j.spans.some(span => span.monthAbs >= yearStartAbs && span.monthAbs < yearEndAbs);
@@ -943,7 +1063,7 @@ function renderGantt(scheduled){
     for(let m=0; m<12; m++){
       const utilCol = document.createElement('div');
       utilCol.className = 'gantt-util-col';
-      utilCol.textContent = `0 / ${teamSize} MM`;
+      utilCol.textContent = `0 / ${fmt(capacityAtMonth(yearStartAbs + m))} MM`;
       container.appendChild(utilCol);
     }
     return;
@@ -1033,11 +1153,12 @@ function renderGantt(scheduled){
     const utilCol = document.createElement('div');
     utilCol.className = 'gantt-util-col';
     const used = monthUtilizations[m];
-    utilCol.textContent = `${fmt(used)} / ${teamSize} MM`;
-    if(used > teamSize){
+    const cap = capacityAtMonth(yearStartAbs + m);
+    utilCol.textContent = `${fmt(used)} / ${fmt(cap)} MM`;
+    if(used > cap + 1e-6){
       utilCol.style.color = 'var(--red)';
       utilCol.style.fontWeight = '800';
-    } else if(used >= teamSize){
+    } else if(used >= cap - 1e-6){
       utilCol.style.color = '#5b63e8';
       utilCol.style.fontWeight = '800';
     }
@@ -1169,6 +1290,17 @@ $('prevYear').addEventListener('click', ()=>{ year--; saveLocalSettings(); rende
 $('nextYear').addEventListener('click', ()=>{ year++; saveLocalSettings(); render(); });
 $('clearJobs').addEventListener('click', ()=>{ if(confirm('Clear all tasks?')){ jobs=[]; render(); setStatus('All tasks cleared.'); } });
 $('addGroupBtn').addEventListener('click', ()=>{ addTaskGroup('New group'); render(); setStatus('Task group added.','ok'); });
+$('addTeamSizeChange').addEventListener('click', ()=>{
+  // Start at the visible current month, then move to the next month if that one is taken.
+  let target=(year*12)+(currentMonth-1);
+  const used=new Set(teamSizeChanges.map(c=>c.monthAbs));
+  while(used.has(target)) target++;
+  teamSizeChanges.push({monthAbs:target, people:teamSize});
+  normalizeTeamSizeChanges();
+  saveLocalSettings();
+  render();
+  setStatus('Team size change added — set the month and team size.','ok');
+});
 
 bindGanttBarDrag($('ganttChart'));
 
@@ -1202,12 +1334,17 @@ function applyPlanSettings(settings){
   const y=Number(settings.year);
   if(Number.isFinite(y) && y>=2000 && y<=2100) year=Math.round(y);
   if(typeof settings.planName==='string') $('plannerTitle').value=settings.planName;
+  if(Array.isArray(settings.teamSizeChanges)){
+    teamSizeChanges=settings.teamSizeChanges.map(c=>({monthAbs:Number(c.monthAbs), people:Number(c.people)}));
+    normalizeTeamSizeChanges();
+  }
 }
 
 function saveLocalSettings(){
   try{
     localStorage.setItem(PLAN_SETTINGS_KEY, JSON.stringify({
       teamSize,
+      teamSizeChanges: teamSizeChanges.map(c=>({monthAbs:c.monthAbs, people:c.people})),
       currentMonth,
       year,
       planName:$('plannerTitle').value
@@ -1226,6 +1363,9 @@ function loadLocalSettings(){
 function serializeCsv(){
   const planName=$('plannerTitle').value.trim();
   let csv=`#planner-settings,${teamSize},${currentMonth},${year},"${planName.replace(/"/g,'""')}"\n`;
+  if(teamSizeChanges.length){
+    csv+=`#team-size-changes,${teamSizeChanges.map(c=>`${c.monthAbs}:${c.people}`).join(',')}\n`;
+  }
   csv+='Name,MM,MaxPersons,StartMonth,StartYear,Group,GroupColor,Blocker\n';
   jobs.forEach(j=>{
     let sM, sY;
@@ -1250,6 +1390,7 @@ function importCsvText(text){
   editingTableId = null;
   const lines=String(text).replace(/^﻿/,'').split(/\r?\n/);
   let settings=null;
+  let sizeChanges=[];
   let headerIndex=-1;
   for(let i=0; i<lines.length; i++){
     const line=lines[i].trim();
@@ -1264,11 +1405,23 @@ function importCsvText(text){
         planName:parts[4]||''
       };
     }
+    if(first==='#team-size-changes'){
+      sizeChanges=parts.slice(1).map(p=>{
+        const bits=String(p).split(':');
+        const monthAbs=Number(bits[0]);
+        const people=Number(bits[1]);
+        return (Number.isFinite(monthAbs)&&Number.isFinite(people)&&people>=1)
+          ? {monthAbs:Math.round(monthAbs), people}
+          : null;
+      }).filter(Boolean);
+    }
     if(headerIndex<0 && first==='name' && parts.some(p=>String(p).trim().toUpperCase()==='MM')){
       headerIndex=i;
     }
   }
   if(settings) applyPlanSettings(settings);
+  teamSizeChanges=sizeChanges;
+  normalizeTeamSizeChanges();
   const start=(headerIndex>=0 ? headerIndex+1 : 1);
   let count=0;
   for(let i=start; i<lines.length; i++){
@@ -1441,11 +1594,14 @@ Sub GenerateGanttTimeline()
     monthsNameArr(7) = "Jul": monthsNameArr(8) = "Aug": monthsNameArr(9) = "Sep"
     monthsNameArr(10) = "Oct": monthsNameArr(11) = "Nov": monthsNameArr(12) = "Dec"
 
+    Dim capNameArr(1 To 12) As String
+    ${Array.from({length:12},(_,i)=>`capNameArr(${i+1}) = "${fmt(capacityAtMonth(yearStartAbs+i))}p"`).join(': ')}
+
     ' Draw Header Row
     For m = 1 To 12
         Dim hdr As Shape
         Set hdr = pptSlide.Shapes.AddTextbox(msoTextOrientationHorizontal, startLeft + ((m - 1) * colWidth), chartTop, colWidth, hdrH)
-        hdr.TextFrame.TextRange.Text = monthsNameArr(m)
+        hdr.TextFrame.TextRange.Text = monthsNameArr(m) & " " & capNameArr(m)
         hdr.TextFrame.TextRange.Font.Size = 11
         hdr.TextFrame.TextRange.Font.Bold = msoTrue
         hdr.TextFrame.TextRange.Font.Color.RGB = RGB(80, 90, 110)
@@ -1551,8 +1707,9 @@ Sub GenerateGanttTimeline()
 `;
 
   monthUtilizations.forEach((used, mIdx) => {
-    const isOver = used > teamSize;
-    const isFull = used >= teamSize;
+    const cap = capacityAtMonth(yearStartAbs + mIdx);
+    const isOver = used > cap + 1e-6;
+    const isFull = used >= cap - 1e-6;
     let r = 91, g = 99, b = 232; // Accent color default
     if(isOver) { r = 196; g = 61; b = 75; } // Red if overloaded
     else if(isFull) { r = 22; g = 132; b = 91; } // Green if full capacity
@@ -1561,7 +1718,7 @@ Sub GenerateGanttTimeline()
     ' Month ${mIdx + 1} Utilization
     Dim util_${mIdx} As Shape
     Set util_${mIdx} = pptSlide.Shapes.AddTextbox(msoTextOrientationHorizontal, startLeft + (${mIdx} * colWidth), utilTop, colWidth, utilH)
-    util_${mIdx}.TextFrame.TextRange.Text = "${fmt(used)} / ${teamSize} MM"
+    util_${mIdx}.TextFrame.TextRange.Text = "${fmt(used)} / ${fmt(cap)} MM"
     util_${mIdx}.TextFrame.TextRange.Font.Size = 10
     util_${mIdx}.TextFrame.TextRange.Font.Bold = msoTrue
     util_${mIdx}.TextFrame.TextRange.Font.Color.RGB = RGB(${r}, ${g}, ${b})
@@ -1922,6 +2079,7 @@ function startNewPlan(){
     {id:4,name:'Group 4',color:'#d46a3b'}
   ];
   nextGroupId=5;
+  teamSizeChanges=[];
   $('plannerTitle').value='';
   setCurrentCsvName('');
   saveLocalSettings();
