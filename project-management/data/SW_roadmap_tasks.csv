@@ -1,5 +1,5 @@
 #planner-settings,4,1,2027,"SW PLAN"
-#team-size-changes
+#team-size-changes,2027-01:4,2027-11:5
 Name,MM,MaxPersons,StartMonth,StartYear,Group,GroupColor,Blocker
 "ICIT For Release",0.25,1,11,2027,"Release","#d2b449",""
 "ICIT NDP Release",0.25,1,6,2027,"Release","#d2b449",""
