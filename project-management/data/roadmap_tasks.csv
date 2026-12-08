@@ -21,7 +21,7 @@ Name,MM,MaxPersons,StartMonth,StartYear,Group,GroupColor,Blocker
 "Outdoor plus indoor routing",1,1,5,2028,"Trial / DEMO","#d46a3b",""
 "Mobile outdoor routing enhancement (Marshall route)",0.5,1,7,2027,"Mobile development","#393779",""
 "adjustable CET Widget",6,1,10,2027,"New Capabilities","#000000",""
-"AI Analytics",6,1,8,2027,"New Capabilities","#000000",""
+"AI Analytics",6,1,7,2027,"New Capabilities","#000000",""
 "ADEX Development",5,1,3,2027,"Integration","#8ab1ff","Pending MCC onboarding"
 "M CIMS integration service 2.0",3,1,3,2027,"Integration","#8ab1ff",""
 "OR Adex conversion",2,1,8,2027,"Integration","#8ab1ff",""
@@ -29,3 +29,4 @@ Name,MM,MaxPersons,StartMonth,StartYear,Group,GroupColor,Blocker
 "New Mobile Feature",3,1,10,2027,"Mobile development","#393779",""
 "Removal of AI reivew",0.25,1,6,2027,"Mobile development","#393779",""
 "Tracks Zombie resolution",0.5,1,2,2027,"Enhancements to existing feature","#56401e",""
+"Thick + Thin Frontend CIMS",2,1,6,2027,"Integration","#8ab1ff",""
