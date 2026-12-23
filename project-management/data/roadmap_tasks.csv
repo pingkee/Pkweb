@@ -30,3 +30,4 @@ Name,MM,MaxPersons,StartMonth,StartYear,Group,GroupColor,Blocker
 "Removal of AI reivew",0.25,1,6,2027,"Mobile development","#393779",""
 "Tracks Zombie resolution",0.5,1,2,2027,"Enhancements to existing feature","#56401e",""
 "Thick + Thin Frontend CIMS",2,1,6,2027,"Integration","#8ab1ff",""
+"ArcGIS authentication fix for mobile and SNSP",3,1,7,2027,"vulnerability fix","#aeb8b7",""
